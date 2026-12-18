@@ -10,7 +10,9 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(tysk_tests test_crc32.cpp
-  test_byte_io.cpp)
+  test_byte_io.cpp
+  test_format.cpp
+)
 target_link_libraries(tysk_tests PRIVATE tysk_core GTest::gtest_main)
 
 include(GoogleTest)
