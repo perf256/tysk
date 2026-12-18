@@ -1,14 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
 project(tysk LANGUAGES CXX)
 
-add_library(tysk_core src/crc32.cpp)
+add_library(tysk_core
+  src/crc32.cpp
+  src/format.cpp
+)
 target_include_directories(tysk_core PUBLIC include)
 target_compile_features(tysk_core PUBLIC cxx_std_20)
 
 if(MSVC)
-    target_compile_options(tysk_core PRIVATE /W4)
+  target_compile_options(tysk_core PRIVATE /W4)
 else()
-    target_compile_options(tysk_core PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(tysk_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 add_executable(tysk src/main.cpp)
