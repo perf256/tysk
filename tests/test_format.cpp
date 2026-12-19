@@ -151,3 +151,12 @@ TEST(Entry, WritePathTooLongThrows) {
 
   EXPECT_THROW(tysk::write_entry(buf, entry), std::runtime_error);
 }
+
+TEST(Entry, SymlinkWithoutSizeThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(buf, {.type = tysk::EntryType::kSymlink,
+                          .offset = tysk::kHeaderSize,
+                          .size = 0u,
+                          .path = "link"});
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}

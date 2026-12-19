@@ -47,15 +47,15 @@ Where each file starts and how long it is comes from the entry table.
 ## Entry table
 
 `entry_count` entries, one right after another. Each entry describes
-a file or a folder:
+a file, a folder or a symbolic link:
 
 | Field    | Type                | Meaning                                       |
 |----------|---------------------|-----------------------------------------------|
 | mtime    | `i64`               | last modification time, see below             |
-| type     | `u8`                | `0` = file, `1` = folder                      |
-| offset   | `u64`               | where the file's data starts                  |
-| size     | `u64`               | size of the file's data in bytes              |
-| crc32    | `u32`               | CRC-32 (IEEE) of the file's data              |
+| type     | `u8`                | `0` = file, `1` = folder, `2` = symlink       |
+| offset   | `u64`               | where the entry's data starts                 |
+| size     | `u64`               | size of the entry's data in bytes             |
+| crc32    | `u32`               | CRC-32 (IEEE) of the entry's data             |
 | path_len | `u16`               | length of `path` in bytes                     |
 | path     | `path_len` bytes    | relative path, UTF-8, see below               |
 
@@ -68,6 +68,14 @@ so a reader can read the first 31 bytes at once and then the path.
 - Folders that contain files are created from the files' paths and need
   no entry. A writer must add an entry for every **empty** folder,
   otherwise it is lost on extraction.
+
+### Symbolic links
+
+- The link itself is stored, not the file or folder it points to.
+- Its data is the link target: a path in UTF-8 with `/` as the separator,
+  stored in the file data area like file contents, with `offset`, `size`
+  and `crc32` describing it.
+- The target must not be empty, so `size` is never `0`.
 
 ### Paths
 
@@ -98,7 +106,10 @@ so a reader can read the first 31 bytes at once and then the path.
 4. For each folder entry: create the folder.
 5. For each file entry: seek to `offset`, read `size` bytes, compute the
    CRC-32 and compare it with `crc32`.
-6. Set `mtime` on every extracted file and folder.
+6. For each symlink entry: read and check its target the same way, then
+   create the link. Links are created **after** all files, so no file is
+   ever written through a link from the same archive.
+7. Set `mtime` on every extracted file and folder.
 
 ## Validation
 
@@ -108,10 +119,12 @@ The archive may be damaged or crafted on purpose. A reader must reject it if:
 - the archive is shorter than header + footer (21 bytes);
 - the entry table does not fit between `table_offset` and the footer,
   or does not end exactly where the footer starts;
-- an entry has a `type` other than `0` or `1`;
+- an entry has a `type` other than `0`, `1` or `2`;
 - a folder entry has a non-zero `offset`, `size` or `crc32`;
-- for a file entry, `offset < 5` or `offset + size > table_offset`
-  (check without integer overflow);
+- for a file or symlink entry, `offset < 5` or
+  `offset + size > table_offset` (check without integer overflow);
+- a symlink entry has `size` `0`, or its target is absolute or points
+  outside the target folder;
 - `path_len` is 0, or a path breaks the rules above (protects against
   writing outside the target folder, a.k.a. "zip slip");
 - a file's CRC-32 does not match.
@@ -159,6 +172,5 @@ An archive with a file `a.txt` that contains `hi` and an empty folder
 ## Not supported in version 1
 
 - compression (planned: per-file codec and stored vs. original size);
-- symbolic links;
 - permissions;
 - modification time of folders that contain files (they have no entry).

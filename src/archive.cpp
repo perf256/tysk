@@ -54,6 +54,15 @@ std::int64_t unix_mtime(const fs::path& path) {
              sys_time.time_since_epoch())
       .count();
 }
+
+std::vector<std::byte> read_link_target(const fs::path& path) {
+  const auto target = fs::read_symlink(path);
+  std::vector<std::byte> buf;
+  for (const auto c : target.generic_u8string()) {
+    buf.push_back(static_cast<std::byte>(c));
+  }
+  return buf;
+}
 }  // namespace
 
 void create_archive(const fs::path& source, const fs::path& archive) {
@@ -65,7 +74,11 @@ void create_archive(const fs::path& source, const fs::path& archive) {
         {source, std::string(u8name.begin(), u8name.end()), EntryType::kFile});
   } else {
     for (const auto& item : fs::recursive_directory_iterator(source)) {
-      if (item.is_regular_file()) {
+      if (item.is_symlink()) {
+        const std::u8string u8name = source.filename().generic_u8string();
+        files.push_back({source, std::string(u8name.begin(), u8name.end()),
+                         EntryType::kSymlink});
+      } else if (item.is_regular_file()) {
         const std::u8string u8name =
             fs::relative(item.path(), source).generic_u8string();
         files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
@@ -95,14 +108,18 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                          .path = file.archive_path});
       continue;
     }
-    const auto data = read_file(file.disk_path);
+    const auto data = file.type == EntryType::kSymlink
+                          ? read_link_target(file.disk_path)
+                          : read_file(file.disk_path);
     auto offset = buf.size();
     buf.insert(buf.end(), data.begin(), data.end());
 
     const auto name = source.filename().generic_u8string();
 
-    const Entry entry{.mtime = unix_mtime(file.disk_path),
-                      .type = EntryType::kFile,
+    const Entry entry{.mtime = file.type == EntryType::kSymlink
+                                   ? 0
+                                   : unix_mtime(file.disk_path),
+                      .type = file.type,
                       .offset = offset,
                       .size = data.size(),
                       .crc32 = crc32(data),
