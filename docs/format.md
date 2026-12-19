@@ -53,14 +53,15 @@ a file, a folder or a symbolic link:
 |----------|---------------------|-----------------------------------------------|
 | mtime    | `i64`               | last modification time, see below             |
 | type     | `u8`                | `0` = file, `1` = folder, `2` = symlink       |
+| mode     | `u16`               | permission bits, see below                    |
 | offset   | `u64`               | where the entry's data starts                 |
 | size     | `u64`               | size of the entry's data in bytes             |
 | crc32    | `u32`               | CRC-32 (IEEE) of the entry's data             |
 | path_len | `u16`               | length of `path` in bytes                     |
 | path     | `path_len` bytes    | relative path, UTF-8, see below               |
 
-An entry takes `31 + path_len` bytes. All fixed-size fields come first,
-so a reader can read the first 31 bytes at once and then the path.
+An entry takes `33 + path_len` bytes. All fixed-size fields come first,
+so a reader can read the first 33 bytes at once and then the path.
 
 ### Folders
 
@@ -83,6 +84,15 @@ so a reader can read the first 31 bytes at once and then the path.
 - Relative to the archived folder, e.g. `photos/trip/a.jpg`.
 - Must not be empty, must not start with `/` or a drive letter,
   and must not contain `.` or `..` components.
+
+### Permissions
+
+- `mode` holds the Unix permission bits: `rwx` for owner, group and others
+  plus setuid, setgid and sticky, e.g. `0644` or `0755` (octal).
+- Only the lowest 12 bits are used (`07777`); the higher bits must be `0`.
+- On Windows the writer stores what the standard library reports, and the
+  reader applies it as far as the system allows.
+- For symlinks `mode` is stored but ignored on extraction.
 
 ### Modification time
 
@@ -109,7 +119,7 @@ so a reader can read the first 31 bytes at once and then the path.
 6. For each symlink entry: read and check its target the same way, then
    create the link. Links are created **after** all files, so no file is
    ever written through a link from the same archive.
-7. Set `mtime` on every extracted file and folder.
+7. Set `mode` and `mtime` on every extracted file and folder.
 
 ## Validation
 
@@ -120,6 +130,7 @@ The archive may be damaged or crafted on purpose. A reader must reject it if:
 - the entry table does not fit between `table_offset` and the footer,
   or does not end exactly where the footer starts;
 - an entry has a `type` other than `0`, `1` or `2`;
+- an entry has `mode` bits set above `07777`;
 - a folder entry has a non-zero `offset`, `size` or `crc32`;
 - for a file or symlink entry, `offset < 5` or
   `offset + size > table_offset` (check without integer overflow);
@@ -131,16 +142,18 @@ The archive may be damaged or crafted on purpose. A reader must reject it if:
 
 ## Example
 
-An archive with a file `a.txt` that contains `hi` and an empty folder
-`logs`, both modified at 2026-12-17 00:00:00 UTC (94 bytes in total):
+An archive with a file `a.txt` that contains `hi` (mode `0644`) and an empty
+folder `logs` (mode `0755`), both modified at 2026-12-17 00:00:00 UTC
+(98 bytes in total):
 
 ```
 0000: 54 59 53 4b 01 68 69 00 26 23 6b 00 00 00 00 00
-0010: 05 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00
-0020: ac 2a 93 d8 05 00 61 2e 74 78 74 00 26 23 6b 00
-0030: 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
-0040: 00 00 00 00 00 00 00 00 04 00 6c 6f 67 73 07 00
-0050: 00 00 00 00 00 00 02 00 00 00 54 59 53 4b
+0010: a4 01 05 00 00 00 00 00 00 00 02 00 00 00 00 00
+0020: 00 00 ac 2a 93 d8 05 00 61 2e 74 78 74 00 26 23
+0030: 6b 00 00 00 00 01 ed 01 00 00 00 00 00 00 00 00
+0040: 00 00 00 00 00 00 00 00 00 00 00 00 04 00 6c 6f
+0050: 67 73 07 00 00 00 00 00 00 00 02 00 00 00 54 59
+0060: 53 4b
 ```
 
 | Bytes   | Field        | Value                     |
@@ -151,26 +164,27 @@ An archive with a file `a.txt` that contains `hi` and an empty folder
 |         | **entry 1**  |                           |
 | 7–14    | mtime        | `1797465600`              |
 | 15      | type         | `0` (file)                |
-| 16–23   | offset       | `5`                       |
-| 24–31   | size         | `2`                       |
-| 32–35   | crc32        | `0xD8932AAC`              |
-| 36–37   | path_len     | `5`                       |
-| 38–42   | path         | `a.txt`                   |
+| 16–17   | mode         | `0644`                   |
+| 18–25   | offset       | `5`                       |
+| 26–33   | size         | `2`                       |
+| 34–37   | crc32        | `0xD8932AAC`              |
+| 38–39   | path_len     | `5`                       |
+| 40–44   | path         | `a.txt`                   |
 |         | **entry 2**  |                           |
-| 43–50   | mtime        | `1797465600`              |
-| 51      | type         | `1` (folder)              |
-| 52–59   | offset       | `0`                       |
-| 60–67   | size         | `0`                       |
-| 68–71   | crc32        | `0`                       |
-| 72–73   | path_len     | `4`                       |
-| 74–77   | path         | `logs`                    |
+| 45–52   | mtime        | `1797465600`              |
+| 53      | type         | `1` (folder)              |
+| 54–55   | mode         | `0755`                   |
+| 56–63   | offset       | `0`                       |
+| 64–71   | size         | `0`                       |
+| 72–75   | crc32        | `0`                       |
+| 76–77   | path_len     | `4`                       |
+| 78–81   | path         | `logs`                    |
 |         | **footer**   |                           |
-| 78–85   | table_offset | `7`                       |
-| 86–89   | entry_count  | `2`                       |
-| 90–93   | magic        | `TYSK`                    |
+| 82–89   | table_offset | `7`                       |
+| 90–93   | entry_count  | `2`                       |
+| 94–97   | magic        | `TYSK`                    |
 
 ## Not supported in version 1
 
 - compression (planned: per-file codec and stored vs. original size);
-- permissions;
 - modification time of folders that contain files (they have no entry).

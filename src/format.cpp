@@ -70,6 +70,7 @@ void write_entry(std::vector<std::byte>& out, const Entry& entry) {
 
   write_i64(out, entry.mtime);
   write_u8(out, static_cast<std::uint8_t>(entry.type));
+  write_u16(out, entry.mode);
   write_u64(out, entry.offset);
   write_u64(out, entry.size);
   write_u32(out, entry.crc32);
@@ -97,6 +98,13 @@ ParsedEntry read_entry(std::span<const std::byte> in) {
     throw std::runtime_error("invalid tysk entry: bad type");
   }
   entry.type = static_cast<EntryType>(raw_type);
+
+  const auto mode = read_u16(in.subspan(pos));
+  pos += sizeof(std::uint16_t);
+  if (mode > kModeMask) {
+    throw std::runtime_error("invalid tysk entry: bad mode");
+  }
+  entry.mode = mode;
 
   entry.offset = read_u64(in.subspan(pos));
   pos += sizeof(std::uint64_t);

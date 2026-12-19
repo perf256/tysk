@@ -17,8 +17,11 @@ inline constexpr std::size_t kFooterSize =
     sizeof(std::uint64_t) + sizeof(std::uint32_t) + kMagic.size();
 
 inline constexpr std::size_t kEntryFixedSize =
-    sizeof(std::int64_t) + sizeof(std::uint8_t) + sizeof(std::uint64_t) +
-    sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(std::uint16_t);
+    sizeof(std::int64_t) + sizeof(std::uint8_t) + sizeof(std::uint16_t) +
+    sizeof(std::uint64_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) +
+    sizeof(std::uint16_t);
+
+inline constexpr std::uint16_t kModeMask = 07777;
 
 struct Footer {
   std::uint64_t table_offset{};
@@ -30,6 +33,7 @@ enum class EntryType : std::uint8_t { kFile = 0, kFolder = 1, kSymlink = 2 };
 struct Entry {
   std::int64_t mtime{};
   EntryType type{};
+  std::uint16_t mode{};
   std::uint64_t offset{};
   std::uint64_t size{};
   std::uint32_t crc32{};
