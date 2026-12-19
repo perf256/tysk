@@ -93,7 +93,7 @@ ParsedEntry read_entry(std::span<const std::byte> in) {
 
   const auto raw_type = read_u8(in.subspan(pos));
   pos += sizeof(std::uint8_t);
-  if (raw_type > static_cast<std::uint8_t>(EntryType::kFolder)) {
+  if (raw_type > static_cast<std::uint8_t>(EntryType::kSymlink)) {
     throw std::runtime_error("invalid tysk entry: bad type");
   }
   entry.type = static_cast<EntryType>(raw_type);
@@ -110,6 +110,9 @@ ParsedEntry read_entry(std::span<const std::byte> in) {
   if (entry.type == EntryType::kFolder &&
       (entry.offset != 0 || entry.size != 0 || entry.crc32 != 0)) {
     throw std::runtime_error("invalid tysk entry: folder with data");
+  }
+  if (entry.type == EntryType::kSymlink && entry.size == 0) {
+    throw std::runtime_error("invalid tysk entry: symlink without size");
   }
 
   const std::uint16_t path_len = read_u16(in.subspan(pos));

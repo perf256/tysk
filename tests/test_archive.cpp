@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "tysk/archive.hpp"
@@ -121,4 +122,44 @@ TEST(Archive, CreateFolderWithEmptySubfolder) {
     pos += parsed.bytes_read;
   }
   EXPECT_TRUE(found_folder);
+}
+
+TEST(Archive, CreateFolderWithSymlink) {
+  const fs::path source = fs::temp_directory_path() / "tysk_symlink";
+  const fs::path archive = fs::temp_directory_path() / "tysk_symlink.tysk";
+  fs::remove_all(source);
+  fs::create_directories(source);
+  std::ofstream(source / "a.txt", std::ios::binary) << "aaa";
+
+  std::error_code ec;
+  fs::create_symlink("a.txt", source / "link", ec);
+  if (ec) {
+    fs::remove_all(source);
+    GTEST_SKIP() << "cannot create symlinks here: " << ec.message();
+  }
+
+  tysk::create_archive(source, archive);
+  const auto buf = read_all(archive);
+  fs::remove_all(source);
+  fs::remove(archive);
+
+  const std::span<const std::byte> bytes{buf};
+  const auto footer = tysk::read_footer(bytes.last(tysk::kFooterSize));
+  ASSERT_EQ(footer.entry_count, 2u);
+
+  bool found_link = false;
+  std::size_t pos = footer.table_offset;
+  for (std::uint32_t i = 0; i < footer.entry_count; ++i) {
+    const auto parsed = tysk::read_entry(bytes.subspan(pos));
+    if (parsed.entry.type == tysk::EntryType::kSymlink) {
+      EXPECT_EQ(parsed.entry.path, "link");
+      const auto target = bytes.subspan(parsed.entry.offset, parsed.entry.size);
+      EXPECT_EQ(std::string(reinterpret_cast<const char*>(target.data()),
+                            target.size()),
+                "a.txt");
+      found_link = true;
+    }
+    pos += parsed.bytes_read;
+  }
+  EXPECT_TRUE(found_link);
 }

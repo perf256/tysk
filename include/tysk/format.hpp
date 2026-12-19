@@ -25,7 +25,7 @@ struct Footer {
   std::uint32_t entry_count{};
 };
 
-enum class EntryType : std::uint8_t { kFile = 0, kFolder = 1 };
+enum class EntryType : std::uint8_t { kFile = 0, kFolder = 1, kSymlink = 2 };
 
 struct Entry {
   std::int64_t mtime{};
