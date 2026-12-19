@@ -75,7 +75,8 @@ void create_archive(const fs::path& source, const fs::path& archive) {
     const auto name = source.filename().generic_u8string();
 
     const auto time = fs::last_write_time(file.disk_path);
-    const auto sys_time = std::chrono::file_clock::to_sys(time);
+    const auto sys_time =
+        std::chrono::clock_cast<std::chrono::system_clock>(time);
     const auto mtime = std::chrono::duration_cast<std::chrono::seconds>(
                            sys_time.time_since_epoch())
                            .count();
