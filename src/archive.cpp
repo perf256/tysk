@@ -1,0 +1,111 @@
+#include "tysk/archive.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "tysk/crc32.hpp"
+#include "tysk/format.hpp"
+
+namespace fs = std::filesystem;
+
+namespace tysk {
+namespace {
+std::vector<std::byte> read_file(const fs::path& path) {
+  const auto size = fs::file_size(path);
+  std::vector<std::byte> buf(size);
+
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    throw std::runtime_error("cannot open file: " + path.string());
+  }
+
+  in.read(reinterpret_cast<char*>(buf.data()),
+          static_cast<std::streamsize>(size));
+  in.close();
+  if (!in) {
+    throw std::runtime_error("cannot read file: " + path.string());
+  }
+
+  return buf;
+}
+
+struct SourceFile {
+  fs::path disk_path{};
+  std::string archive_path;
+};
+}  // namespace
+
+void create_archive(const fs::path& source, const fs::path& archive) {
+  std::vector<SourceFile> files{};
+
+  if (fs::is_regular_file(source)) {
+    const std::u8string u8name = source.filename().generic_u8string();
+    files.push_back({source, std::string(u8name.begin(), u8name.end())});
+  } else {
+    for (const auto& item : fs::recursive_directory_iterator(source)) {
+      if (item.is_regular_file()) {
+        const std::u8string u8name =
+            fs::relative(item.path(), source).generic_u8string();
+        files.push_back(
+            {item.path(), std::string(u8name.begin(), u8name.end())});
+      }
+    }
+  }
+
+  std::ofstream out(archive, std::ios::binary);
+  if (!out) {
+    throw std::runtime_error("cannot open archive: " + archive.string());
+  }
+
+  std::vector<std::byte> buf{};
+  write_header(buf);
+
+  std::vector<Entry> entries{};
+  for (const auto& file : files) {
+    const auto data = read_file(file.disk_path);
+    auto offset = buf.size();
+    buf.insert(buf.end(), data.begin(), data.end());
+
+    const auto name = source.filename().generic_u8string();
+
+    const auto time = fs::last_write_time(file.disk_path);
+    const auto sys_time = std::chrono::file_clock::to_sys(time);
+    const auto mtime = std::chrono::duration_cast<std::chrono::seconds>(
+                           sys_time.time_since_epoch())
+                           .count();
+
+    const Entry entry{.mtime = mtime,
+                      .type = EntryType::kFile,
+                      .offset = offset,
+                      .size = data.size(),
+                      .crc32 = crc32(data),
+                      .path = std::string(file.archive_path)};
+    entries.push_back(entry);
+  }
+
+  const auto table_offset = buf.size();
+
+  for (const auto& entry : entries) {
+    write_entry(buf, entry);
+  }
+
+  if (entries.size() > std::numeric_limits<std::uint32_t>::max()) {
+    throw std::runtime_error("unsupported count of files: " +
+                             std::to_string(entries.size()));
+  }
+
+  write_footer(buf, table_offset, static_cast<std::uint32_t>(entries.size()));
+
+  out.write(reinterpret_cast<const char*>(buf.data()), buf.size());
+  out.close();
+  if (!out) {
+    throw std::runtime_error("cannot write archive: " + archive.string());
+  }
+}
+}  // namespace tysk
