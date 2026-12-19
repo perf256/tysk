@@ -20,6 +20,7 @@ namespace {
 struct SourceFile {
   fs::path disk_path{};
   std::string archive_path;
+  EntryType type;
 };
 
 std::vector<std::byte> read_file(const fs::path& path) {
@@ -60,14 +61,20 @@ void create_archive(const fs::path& source, const fs::path& archive) {
 
   if (fs::is_regular_file(source)) {
     const std::u8string u8name = source.filename().generic_u8string();
-    files.push_back({source, std::string(u8name.begin(), u8name.end())});
+    files.push_back(
+        {source, std::string(u8name.begin(), u8name.end()), EntryType::kFile});
   } else {
     for (const auto& item : fs::recursive_directory_iterator(source)) {
       if (item.is_regular_file()) {
         const std::u8string u8name =
             fs::relative(item.path(), source).generic_u8string();
-        files.push_back(
-            {item.path(), std::string(u8name.begin(), u8name.end())});
+        files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
+                         EntryType::kFile});
+      } else if (item.is_directory() && fs::is_empty(item.path())) {
+        const std::u8string u8name =
+            fs::relative(item.path(), source).generic_u8string();
+        files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
+                         EntryType::kFolder});
       }
     }
   }
@@ -82,6 +89,12 @@ void create_archive(const fs::path& source, const fs::path& archive) {
 
   std::vector<Entry> entries{};
   for (const auto& file : files) {
+    if (file.type == EntryType::kFolder) {
+      entries.push_back({.mtime = unix_mtime(file.disk_path),
+                         .type = EntryType::kFolder,
+                         .path = file.archive_path});
+      continue;
+    }
     const auto data = read_file(file.disk_path);
     auto offset = buf.size();
     buf.insert(buf.end(), data.begin(), data.end());
@@ -93,7 +106,7 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                       .offset = offset,
                       .size = data.size(),
                       .crc32 = crc32(data),
-                      .path = std::string(file.archive_path)};
+                      .path = file.archive_path};
     entries.push_back(entry);
   }
 
