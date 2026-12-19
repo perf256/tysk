@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(tysk LANGUAGES CXX)
 
+if(MSVC)
+  add_compile_options(/utf-8)
+endif()
+
 add_library(tysk_core
   src/crc32.cpp
   src/format.cpp

@@ -1,7 +1,9 @@
 #include "tysk/format.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "tysk/byte_io.hpp"
 
@@ -59,5 +61,70 @@ Footer read_footer(std::span<const std::byte> in) {
     throw std::runtime_error("invalid tysk footer: bad magic");
   }
   return Footer{read_u64(in), read_u32(in.subspan(sizeof(std::uint64_t)))};
+}
+
+void write_entry(std::vector<std::byte>& out, const Entry& entry) {
+  if (entry.path.size() > std::numeric_limits<std::uint16_t>::max()) {
+    throw std::runtime_error("invalid tysk entry: path too long");
+  }
+
+  write_i64(out, entry.mtime);
+  write_u8(out, static_cast<std::uint8_t>(entry.type));
+  write_u64(out, entry.offset);
+  write_u64(out, entry.size);
+  write_u32(out, entry.crc32);
+  write_u16(out, static_cast<std::uint16_t>(entry.path.size()));
+
+  for (auto c : entry.path) {
+    write_u8(out, static_cast<std::uint8_t>(c));
+  }
+}
+
+ParsedEntry read_entry(std::span<const std::byte> in) {
+  if (in.size() < kEntryFixedSize) {
+    throw std::runtime_error("invalid tysk entry: too short");
+  }
+
+  Entry entry{};
+  std::size_t pos = 0;
+
+  entry.mtime = read_i64(in);
+  pos += sizeof(std::int64_t);
+
+  const auto raw_type = read_u8(in.subspan(pos));
+  pos += sizeof(std::uint8_t);
+  if (raw_type > static_cast<std::uint8_t>(EntryType::kFolder)) {
+    throw std::runtime_error("invalid tysk entry: bad type");
+  }
+  entry.type = static_cast<EntryType>(raw_type);
+
+  entry.offset = read_u64(in.subspan(pos));
+  pos += sizeof(std::uint64_t);
+
+  entry.size = read_u64(in.subspan(pos));
+  pos += sizeof(std::uint64_t);
+
+  entry.crc32 = read_u32(in.subspan(pos));
+  pos += sizeof(std::uint32_t);
+
+  if (entry.type == EntryType::kFolder &&
+      (entry.offset != 0 || entry.size != 0 || entry.crc32 != 0)) {
+    throw std::runtime_error("invalid tysk entry: folder with data");
+  }
+
+  const std::uint16_t path_len = read_u16(in.subspan(pos));
+  pos += sizeof(std::uint16_t);
+  if (path_len == 0) {
+    throw std::runtime_error("invalid tysk entry: empty path");
+  }
+  if (path_len > in.subspan(pos).size()) {
+    throw std::runtime_error("invalid tysk entry: path out of bounds");
+  }
+
+  entry.path = std::string(
+      reinterpret_cast<const char*>(in.subspan(pos).data()), path_len);
+  pos += path_len;
+
+  return ParsedEntry{std::move(entry), pos};
 }
 }  // namespace tysk

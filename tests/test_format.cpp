@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -63,4 +65,89 @@ TEST(Footer, WrongMagicThrows) {
 
   buf[tysk::kFooterSize - 1] = std::byte{'X'};
   EXPECT_THROW(tysk::read_footer(buf), std::runtime_error);
+}
+
+TEST(Entry, RoundTripFile) {
+  std::vector<std::byte> buf;
+  const tysk::Entry original{.mtime = 1797465600,
+                             .type = tysk::EntryType::kFile,
+                             .offset = 0x1122334455667788u,
+                             .size = 0x0102030405060708u,
+                             .crc32 = 0xDEADBEEFu,
+                             .path = "docs/звіт.txt"};
+  tysk::write_entry(buf, original);
+  const auto parsed = tysk::read_entry(buf);
+
+  EXPECT_EQ(parsed.entry.mtime, original.mtime);
+  EXPECT_EQ(parsed.entry.type, original.type);
+  EXPECT_EQ(parsed.entry.offset, original.offset);
+  EXPECT_EQ(parsed.entry.size, original.size);
+  EXPECT_EQ(parsed.entry.crc32, original.crc32);
+  EXPECT_EQ(parsed.entry.path, original.path);
+  EXPECT_EQ(parsed.bytes_read, buf.size());
+}
+
+TEST(Entry, RoundTripFolder) {
+  std::vector<std::byte> buf;
+  const tysk::Entry original{
+      .mtime = 1797465600, .type = tysk::EntryType::kFolder, .path = "logs"};
+
+  tysk::write_entry(buf, original);
+  const auto parsed = tysk::read_entry(buf);
+
+  EXPECT_EQ(parsed.entry.type, original.type);
+  EXPECT_EQ(parsed.entry.path, original.path);
+  EXPECT_EQ(parsed.entry.offset, 0u);
+  EXPECT_EQ(parsed.entry.size, 0u);
+  EXPECT_EQ(parsed.entry.crc32, 0u);
+  EXPECT_EQ(parsed.bytes_read, buf.size());
+}
+
+TEST(Entry, TooShortThrows) {
+  const std::vector<std::byte> buf(tysk::kEntryFixedSize - 1);
+
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}
+
+TEST(Entry, BadTypeThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(
+      buf, tysk::Entry{.type = tysk::EntryType::kFile, .path = "a.txt"});
+  buf[sizeof(std::int64_t)] = std::byte{99};
+
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}
+
+TEST(Entry, FolderWithDataThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(
+      buf, tysk::Entry{
+               .type = tysk::EntryType::kFolder, .size = 1u, .path = "logs"});
+
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}
+
+TEST(Entry, EmptyPathThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(buf, tysk::Entry{.type = tysk::EntryType::kFile});
+
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}
+
+TEST(Entry, PathOutOfBoundsThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(
+      buf, tysk::Entry{.type = tysk::EntryType::kFile, .path = "a.txt"});
+  buf.pop_back();
+
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}
+
+TEST(Entry, WritePathTooLongThrows) {
+  std::vector<std::byte> buf;
+  const tysk::Entry entry{
+      .type = tysk::EntryType::kFile,
+      .path = std::string(std::numeric_limits<std::uint16_t>::max() + 1, 'a')};
+
+  EXPECT_THROW(tysk::write_entry(buf, entry), std::runtime_error);
 }
