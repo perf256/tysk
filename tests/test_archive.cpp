@@ -93,3 +93,32 @@ TEST(Archive, CreateFolder) {
 
   EXPECT_EQ(paths, (std::vector<std::string>{"a.txt", "sub/b.txt"}));
 }
+
+TEST(Archive, CreateFolderWithEmptySubfolder) {
+  const fs::path source = fs::temp_directory_path() / "tysk_empty_sub";
+  const fs::path archive = fs::temp_directory_path() / "tysk_empty_sub.tysk";
+  fs::remove_all(source);
+  fs::create_directories(source / "empty");
+  std::ofstream(source / "a.txt", std::ios::binary) << "aaa";
+
+  tysk::create_archive(source, archive);
+  const auto buf = read_all(archive);
+  fs::remove_all(source);
+  fs::remove(archive);
+
+  const std::span<const std::byte> bytes{buf};
+  const auto footer = tysk::read_footer(bytes.last(tysk::kFooterSize));
+  ASSERT_EQ(footer.entry_count, 2u);
+
+  bool found_folder = false;
+  std::size_t pos = footer.table_offset;
+  for (std::uint32_t i = 0; i < footer.entry_count; ++i) {
+    const auto parsed = tysk::read_entry(bytes.subspan(pos));
+    if (parsed.entry.type == tysk::EntryType::kFolder) {
+      EXPECT_EQ(parsed.entry.path, "empty");
+      found_folder = true;
+    }
+    pos += parsed.bytes_read;
+  }
+  EXPECT_TRUE(found_folder);
+}
