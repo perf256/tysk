@@ -55,6 +55,11 @@ std::int64_t unix_mtime(const fs::path& path) {
       .count();
 }
 
+std::uint16_t unix_mode(const fs::path& path) {
+  const auto permissions = fs::symlink_status(path).permissions();
+  return static_cast<std::uint16_t>(permissions & fs::perms::mask);
+}
+
 std::vector<std::byte> read_link_target(const fs::path& path) {
   const auto target = fs::read_symlink(path);
   std::vector<std::byte> buf;
@@ -106,6 +111,7 @@ void create_archive(const fs::path& source, const fs::path& archive) {
     if (file.type == EntryType::kFolder) {
       entries.push_back({.mtime = unix_mtime(file.disk_path),
                          .type = EntryType::kFolder,
+                         .mode = unix_mode(file.disk_path),
                          .path = file.archive_path});
       continue;
     }
@@ -119,6 +125,7 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                                    ? 0
                                    : unix_mtime(file.disk_path),
                       .type = file.type,
+                      .mode = unix_mode(file.disk_path),
                       .offset = offset,
                       .size = data.size(),
                       .crc32 = crc32(data),

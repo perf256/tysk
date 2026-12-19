@@ -71,15 +71,18 @@ TEST(Entry, RoundTripFile) {
   std::vector<std::byte> buf;
   const tysk::Entry original{.mtime = 1797465600,
                              .type = tysk::EntryType::kFile,
+                             .mode = 0644,
                              .offset = 0x1122334455667788u,
                              .size = 0x0102030405060708u,
                              .crc32 = 0xDEADBEEFu,
                              .path = "docs/звіт.txt"};
+
   tysk::write_entry(buf, original);
   const auto parsed = tysk::read_entry(buf);
 
   EXPECT_EQ(parsed.entry.mtime, original.mtime);
   EXPECT_EQ(parsed.entry.type, original.type);
+  EXPECT_EQ(parsed.entry.mode, original.mode);
   EXPECT_EQ(parsed.entry.offset, original.offset);
   EXPECT_EQ(parsed.entry.size, original.size);
   EXPECT_EQ(parsed.entry.crc32, original.crc32);
@@ -158,5 +161,14 @@ TEST(Entry, SymlinkWithoutSizeThrows) {
                           .offset = tysk::kHeaderSize,
                           .size = 0u,
                           .path = "link"});
+  EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
+}
+
+TEST(Entry, BadModeThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(buf, {.type = tysk::EntryType::kFile,
+                          .mode = tysk::kModeMask + 1,
+                          .path = "a.txt"});
+
   EXPECT_THROW(tysk::read_entry(buf), std::runtime_error);
 }
