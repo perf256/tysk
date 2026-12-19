@@ -80,12 +80,12 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                          EntryType::kSymlink});
       } else if (item.is_regular_file()) {
         const std::u8string u8name =
-            fs::relative(item.path(), source).generic_u8string();
+            item.path().lexically_relative(source).generic_u8string();
         files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
                          EntryType::kFile});
       } else if (item.is_directory() && fs::is_empty(item.path())) {
         const std::u8string u8name =
-            fs::relative(item.path(), source).generic_u8string();
+            item.path().lexically_relative(source).generic_u8string();
         files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
                          EntryType::kFolder});
       }
