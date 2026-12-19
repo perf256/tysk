@@ -75,7 +75,8 @@ void create_archive(const fs::path& source, const fs::path& archive) {
   } else {
     for (const auto& item : fs::recursive_directory_iterator(source)) {
       if (item.is_symlink()) {
-        const std::u8string u8name = source.filename().generic_u8string();
+        const std::u8string u8name =
+            item.path().lexically_relative(source).generic_u8string();
         files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
                          EntryType::kSymlink});
       } else if (item.is_regular_file()) {
@@ -113,8 +114,6 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                           : read_file(file.disk_path);
     auto offset = buf.size();
     buf.insert(buf.end(), data.begin(), data.end());
-
-    const auto name = source.filename().generic_u8string();
 
     const Entry entry{.mtime = file.type == EntryType::kSymlink
                                    ? 0
