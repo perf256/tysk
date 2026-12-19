@@ -76,7 +76,7 @@ void create_archive(const fs::path& source, const fs::path& archive) {
     for (const auto& item : fs::recursive_directory_iterator(source)) {
       if (item.is_symlink()) {
         const std::u8string u8name = source.filename().generic_u8string();
-        files.push_back({source, std::string(u8name.begin(), u8name.end()),
+        files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
                          EntryType::kSymlink});
       } else if (item.is_regular_file()) {
         const std::u8string u8name =
