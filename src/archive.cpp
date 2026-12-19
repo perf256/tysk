@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <version>
 
 #include "tysk/crc32.hpp"
 #include "tysk/format.hpp"
@@ -16,6 +17,11 @@ namespace fs = std::filesystem;
 
 namespace tysk {
 namespace {
+struct SourceFile {
+  fs::path disk_path{};
+  std::string archive_path;
+};
+
 std::vector<std::byte> read_file(const fs::path& path) {
   const auto size = fs::file_size(path);
   std::vector<std::byte> buf(size);
@@ -35,10 +41,18 @@ std::vector<std::byte> read_file(const fs::path& path) {
   return buf;
 }
 
-struct SourceFile {
-  fs::path disk_path{};
-  std::string archive_path;
-};
+std::int64_t unix_mtime(const fs::path& path) {
+  const auto time = fs::last_write_time(path);
+#if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L
+  const auto sys_time =
+      std::chrono::clock_cast<std::chrono::system_clock>(time);
+#else
+  const auto sys_time = std::chrono::file_clock::to_sys(time);
+#endif
+  return std::chrono::duration_cast<std::chrono::seconds>(
+             sys_time.time_since_epoch())
+      .count();
+}
 }  // namespace
 
 void create_archive(const fs::path& source, const fs::path& archive) {
@@ -74,14 +88,7 @@ void create_archive(const fs::path& source, const fs::path& archive) {
 
     const auto name = source.filename().generic_u8string();
 
-    const auto time = fs::last_write_time(file.disk_path);
-    const auto sys_time =
-        std::chrono::clock_cast<std::chrono::system_clock>(time);
-    const auto mtime = std::chrono::duration_cast<std::chrono::seconds>(
-                           sys_time.time_since_epoch())
-                           .count();
-
-    const Entry entry{.mtime = mtime,
+    const Entry entry{.mtime = unix_mtime(file.disk_path),
                       .type = EntryType::kFile,
                       .offset = offset,
                       .size = data.size(),
