@@ -38,7 +38,7 @@ struct Entry {
 
 struct ParsedEntry {
   Entry entry{};
-  std::size_t Entry{};
+  std::size_t bytes_read{};
 };
 
 void write_header(std::vector<std::byte>& out);
