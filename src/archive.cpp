@@ -131,6 +131,8 @@ bool is_safe_path(const std::string& path) {
 
 std::vector<SourceFile> collect_files(const fs::path& source) {
   std::vector<SourceFile> files{};
+  const auto root = source.filename().empty() ? source.parent_path() : source;
+  const auto base = root.parent_path();
 
   if (fs::is_regular_file(source)) {
     const std::u8string u8name = source.filename().generic_u8string();
@@ -140,7 +142,7 @@ std::vector<SourceFile> collect_files(const fs::path& source) {
   }
 
   for (const auto& item : fs::recursive_directory_iterator(source)) {
-    const auto name = archive_path(item.path(), source);
+    const auto name = archive_path(item.path(), base);
 
     if (item.is_symlink()) {
       files.push_back({item.path(), name, EntryType::kSymlink});
