@@ -66,9 +66,8 @@ so a reader can read the first 33 bytes at once and then the path.
 ### Folders
 
 - A folder entry has no data: its `offset`, `size` and `crc32` are `0`.
-- Folders that contain files are created from the files' paths and need
-  no entry. A writer must add an entry for every **empty** folder,
-  otherwise it is lost on extraction.
+- Every folder has an entry, including folders that contain files.
+  This way its `mode` and `mtime` are restored on extraction.
 
 ### Symbolic links
 
@@ -119,7 +118,11 @@ so a reader can read the first 33 bytes at once and then the path.
 6. For each symlink entry: read and check its target the same way, then
    create the link. Links are created **after** all files, so no file is
    ever written through a link from the same archive.
-7. Set `mode` and `mtime` on every extracted file and folder.
+7. Set `mode` and `mtime` on every extracted file, and `mode` on every
+   folder.
+8. Set `mtime` on folders **last**, after all files and links, going from
+   the deepest folders up: creating anything inside a folder updates its
+   time.
 
 ## Validation
 
@@ -186,5 +189,4 @@ folder `logs` (mode `0755`), both modified at 2026-12-17 00:00:00 UTC
 
 ## Not supported in version 1
 
-- compression (planned: per-file codec and stored vs. original size);
-- modification time of folders that contain files (they have no entry).
+- compression (planned: per-file codec and stored vs. original size).

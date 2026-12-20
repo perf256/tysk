@@ -92,7 +92,7 @@ TEST(Archive, CreateFolder) {
 
   const std::span<const std::byte> bytes{buf};
   const auto footer = tysk::read_footer(bytes.last(tysk::kFooterSize));
-  ASSERT_EQ(footer.entry_count, 2u);
+  ASSERT_EQ(footer.entry_count, 3u);
 
   std::vector<std::string> paths;
   std::size_t pos = footer.table_offset;
@@ -103,7 +103,7 @@ TEST(Archive, CreateFolder) {
   }
   std::sort(paths.begin(), paths.end());
 
-  EXPECT_EQ(paths, (std::vector<std::string>{"a.txt", "sub/b.txt"}));
+  EXPECT_EQ(paths, (std::vector<std::string>{"a.txt", "sub", "sub/b.txt"}));
 }
 
 TEST(Archive, CreateFolderWithEmptySubfolder) {
@@ -188,6 +188,7 @@ TEST(Archive, RoundTripFolder) {
   std::ofstream(source / "sub" / "b.txt", std::ios::binary) << "bb";
 
   const auto src_time = fs::last_write_time(source / "a.txt");
+  const auto src_sub_time = fs::last_write_time(source / "sub");
 
   tysk::create_archive(source, archive);
   tysk::extract_archive(archive, dest);
@@ -196,6 +197,11 @@ TEST(Archive, RoundTripFolder) {
   EXPECT_EQ(
       std::chrono::floor<std::chrono::seconds>(src_time.time_since_epoch()),
       std::chrono::floor<std::chrono::seconds>(dst_time.time_since_epoch()));
+  const auto dst_sub_time = fs::last_write_time(dest / "sub");
+  EXPECT_EQ(
+      std::chrono::floor<std::chrono::seconds>(src_sub_time.time_since_epoch()),
+      std::chrono::floor<std::chrono::seconds>(
+          dst_sub_time.time_since_epoch()));
   EXPECT_EQ(read_text(dest / "a.txt"), "aaa");
   EXPECT_EQ(read_text(dest / "sub" / "b.txt"), "bb");
   EXPECT_TRUE(fs::is_directory(dest / "empty"));
