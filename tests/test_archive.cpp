@@ -103,7 +103,9 @@ TEST(Archive, CreateFolder) {
   }
   std::sort(paths.begin(), paths.end());
 
-  EXPECT_EQ(paths, (std::vector<std::string>{"a.txt", "sub", "sub/b.txt"}));
+  EXPECT_EQ(paths,
+            (std::vector<std::string>{"tysk_folder/a.txt", "tysk_folder/sub",
+                                      "tysk_folder/sub/b.txt"}));
 }
 
 TEST(Archive, CreateFolderWithEmptySubfolder) {
@@ -127,7 +129,7 @@ TEST(Archive, CreateFolderWithEmptySubfolder) {
   for (std::uint32_t i = 0; i < footer.entry_count; ++i) {
     const auto parsed = tysk::read_entry(bytes.subspan(pos));
     if (parsed.entry.type == tysk::EntryType::kFolder) {
-      EXPECT_EQ(parsed.entry.path, "empty");
+      EXPECT_EQ(parsed.entry.path, "tysk_empty_sub/empty");
       found_folder = true;
     }
     pos += parsed.bytes_read;
@@ -163,7 +165,7 @@ TEST(Archive, CreateFolderWithSymlink) {
   for (std::uint32_t i = 0; i < footer.entry_count; ++i) {
     const auto parsed = tysk::read_entry(bytes.subspan(pos));
     if (parsed.entry.type == tysk::EntryType::kSymlink) {
-      EXPECT_EQ(parsed.entry.path, "link");
+      EXPECT_EQ(parsed.entry.path, "tysk_symlink/link");
       const auto target = bytes.subspan(parsed.entry.offset, parsed.entry.size);
       EXPECT_EQ(std::string(reinterpret_cast<const char*>(target.data()),
                             target.size()),
@@ -192,20 +194,21 @@ TEST(Archive, RoundTripFolder) {
 
   tysk::create_archive(source, archive);
   tysk::extract_archive(archive, dest);
+  const fs::path out = dest / "tysk_rt_src";
 
-  const auto dst_time = fs::last_write_time(dest / "a.txt");
+  const auto dst_time = fs::last_write_time(out / "a.txt");
   EXPECT_EQ(
       std::chrono::floor<std::chrono::seconds>(src_time.time_since_epoch()),
       std::chrono::floor<std::chrono::seconds>(dst_time.time_since_epoch()));
-  const auto dst_sub_time = fs::last_write_time(dest / "sub");
+  const auto dst_sub_time = fs::last_write_time(out / "sub");
   EXPECT_EQ(
       std::chrono::floor<std::chrono::seconds>(src_sub_time.time_since_epoch()),
       std::chrono::floor<std::chrono::seconds>(
           dst_sub_time.time_since_epoch()));
-  EXPECT_EQ(read_text(dest / "a.txt"), "aaa");
-  EXPECT_EQ(read_text(dest / "sub" / "b.txt"), "bb");
-  EXPECT_TRUE(fs::is_directory(dest / "empty"));
-  EXPECT_TRUE(fs::is_empty(dest / "empty"));
+  EXPECT_EQ(read_text(out / "a.txt"), "aaa");
+  EXPECT_EQ(read_text(out / "sub" / "b.txt"), "bb");
+  EXPECT_TRUE(fs::is_directory(out / "empty"));
+  EXPECT_TRUE(fs::is_empty(out / "empty"));
 
   fs::remove_all(source);
   fs::remove_all(dest);
