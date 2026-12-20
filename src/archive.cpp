@@ -146,7 +146,7 @@ std::vector<SourceFile> collect_files(const fs::path& source) {
       files.push_back({item.path(), name, EntryType::kSymlink});
     } else if (item.is_regular_file()) {
       files.push_back({item.path(), name, EntryType::kFile});
-    } else if (item.is_directory() && fs::is_empty(item.path())) {
+    } else if (item.is_directory()) {
       files.push_back({item.path(), name, EntryType::kFolder});
     }
   }
@@ -189,8 +189,6 @@ void extract_files(std::span<const std::byte> bytes,
 
     if (entry.type == EntryType::kFolder) {
       fs::create_directories(target);
-      std::error_code ec;  // folder time is best effort (fails on Windows)
-      fs::last_write_time(target, to_file_time(entry.mtime), ec);
       fs::permissions(target, static_cast<fs::perms>(entry.mode));
       continue;
     }
@@ -228,6 +226,21 @@ void create_symlinks(std::span<const std::byte> bytes,
 
     const std::u8string u8target(link_target.begin(), link_target.end());
     fs::create_symlink(u8target, entry_target(destination, entry));
+  }
+}
+
+// Runs last, because creating files or links inside a folder updates its time;
+// entries are walked in reverse so nested folders go first.
+void set_folder_times(const std::vector<Entry>& entries,
+                      const fs::path& destination) {
+  for (const auto& entry : entries | std::views::reverse) {
+    if (entry.type != EntryType::kFolder) {
+      continue;
+    }
+
+    const auto target = entry_target(destination, entry);
+    std::error_code ec;
+    fs::last_write_time(target, to_file_time(entry.mtime), ec);
   }
 }
 }  // namespace
@@ -308,5 +321,6 @@ void extract_archive(const fs::path& archive, const fs::path& destination) {
   fs::create_directories(destination);
   extract_files(bytes, entries, destination);
   create_symlinks(bytes, entries, destination);
+  set_folder_times(entries, destination);
 }
 }  // namespace tysk
