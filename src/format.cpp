@@ -41,7 +41,7 @@ void validate_header(std::span<const std::byte> in) {
   if (!has_magic(in)) {
     throw std::runtime_error("invalid tysk header: bad magic");
   }
-  if (std::to_integer<std::uint8_t>(in[kMagic.size()]) != kFormatVersion) {
+  if (read_u8(in.subspan(kMagic.size())) != kFormatVersion) {
     throw std::runtime_error("invalid tysk header: unsupported version");
   }
 }
@@ -89,7 +89,7 @@ ParsedEntry read_entry(std::span<const std::byte> in) {
   Entry entry{};
   std::size_t pos = 0;
 
-  entry.mtime = read_i64(in);
+  entry.mtime = read_i64(in.subspan(pos));
   pos += sizeof(std::int64_t);
 
   const auto raw_type = read_u8(in.subspan(pos));
@@ -123,7 +123,7 @@ ParsedEntry read_entry(std::span<const std::byte> in) {
     throw std::runtime_error("invalid tysk entry: symlink without size");
   }
 
-  const std::uint16_t path_len = read_u16(in.subspan(pos));
+  const auto path_len = read_u16(in.subspan(pos));
   pos += sizeof(std::uint16_t);
   if (path_len == 0) {
     throw std::runtime_error("invalid tysk entry: empty path");

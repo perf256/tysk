@@ -2,12 +2,17 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 #include <version>
 
@@ -41,6 +46,20 @@ std::vector<std::byte> read_file(const fs::path& path) {
   }
 
   return buf;
+}
+
+void write_file(const fs::path& path, std::span<const std::byte> data) {
+  std::ofstream out(path, std::ios::binary);
+  if (!out) {
+    throw std::runtime_error("cannot create file: " + path.string());
+  }
+
+  out.write(reinterpret_cast<const char*>(data.data()),
+            static_cast<std::streamsize>(data.size()));
+  out.close();
+  if (!out) {
+    throw std::runtime_error("cannot write file: " + path.string());
+  }
 }
 
 std::int64_t unix_mtime(const fs::path& path) {
@@ -78,6 +97,18 @@ std::vector<std::byte> read_link_target(const fs::path& path) {
   return buf;
 }
 
+// Path relative to `base`, as UTF-8 with '/' separators.
+std::string archive_path(const fs::path& path, const fs::path& base) {
+  const std::u8string u8 = path.lexically_relative(base).generic_u8string();
+  return {u8.begin(), u8.end()};
+}
+
+// Where an entry lands on disk inside `destination`.
+fs::path entry_target(const fs::path& destination, const Entry& entry) {
+  const std::u8string u8path(entry.path.begin(), entry.path.end());
+  return destination / u8path;
+}
+
 bool is_safe_path(const std::string& path) {
   if (path.starts_with('/')) {
     return false;
@@ -98,35 +129,111 @@ bool is_safe_path(const std::string& path) {
   return true;
 }
 
-}  // namespace
-
-void create_archive(const fs::path& source, const fs::path& archive) {
+std::vector<SourceFile> collect_files(const fs::path& source) {
   std::vector<SourceFile> files{};
 
   if (fs::is_regular_file(source)) {
     const std::u8string u8name = source.filename().generic_u8string();
     files.push_back(
         {source, std::string(u8name.begin(), u8name.end()), EntryType::kFile});
-  } else {
-    for (const auto& item : fs::recursive_directory_iterator(source)) {
-      if (item.is_symlink()) {
-        const std::u8string u8name =
-            item.path().lexically_relative(source).generic_u8string();
-        files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
-                         EntryType::kSymlink});
-      } else if (item.is_regular_file()) {
-        const std::u8string u8name =
-            item.path().lexically_relative(source).generic_u8string();
-        files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
-                         EntryType::kFile});
-      } else if (item.is_directory() && fs::is_empty(item.path())) {
-        const std::u8string u8name =
-            item.path().lexically_relative(source).generic_u8string();
-        files.push_back({item.path(), std::string(u8name.begin(), u8name.end()),
-                         EntryType::kFolder});
-      }
+    return files;
+  }
+
+  for (const auto& item : fs::recursive_directory_iterator(source)) {
+    const auto name = archive_path(item.path(), source);
+
+    if (item.is_symlink()) {
+      files.push_back({item.path(), name, EntryType::kSymlink});
+    } else if (item.is_regular_file()) {
+      files.push_back({item.path(), name, EntryType::kFile});
+    } else if (item.is_directory() && fs::is_empty(item.path())) {
+      files.push_back({item.path(), name, EntryType::kFolder});
     }
   }
+  return files;
+}
+
+std::vector<Entry> read_entry_table(std::span<const std::byte> bytes,
+                                    const Footer& footer) {
+  std::size_t pos = footer.table_offset;
+  std::vector<Entry> entries{};
+
+  for (std::uint32_t i = 0u; i < footer.entry_count; ++i) {
+    auto parsed = read_entry(bytes.subspan(pos));
+    const Entry& entry = parsed.entry;
+
+    if (!is_safe_path(entry.path)) {
+      throw std::runtime_error("invalid tysk entry: unsafe path");
+    }
+    if (entry.type != EntryType::kFolder &&
+        (entry.offset < kHeaderSize || entry.offset > footer.table_offset ||
+         entry.size > footer.table_offset - entry.offset)) {
+      throw std::runtime_error("invalid tysk entry: data out of bounds");
+    }
+
+    pos += parsed.bytes_read;
+    entries.push_back(std::move(parsed.entry));
+  }
+
+  if (pos != bytes.size() - kFooterSize) {
+    throw std::runtime_error("invalid tysk archive: bad entry table");
+  }
+  return entries;
+}
+
+void extract_files(std::span<const std::byte> bytes,
+                   const std::vector<Entry>& entries,
+                   const fs::path& destination) {
+  for (const auto& entry : entries) {
+    const auto target = entry_target(destination, entry);
+
+    if (entry.type == EntryType::kFolder) {
+      fs::create_directories(target);
+      std::error_code ec;  // folder time is best effort (fails on Windows)
+      fs::last_write_time(target, to_file_time(entry.mtime), ec);
+      fs::permissions(target, static_cast<fs::perms>(entry.mode));
+      continue;
+    }
+
+    fs::create_directories(target.parent_path());
+
+    const auto data = bytes.subspan(entry.offset, entry.size);
+    if (entry.crc32 != crc32(data)) {
+      throw std::runtime_error("invalid tysk entry: crc mismatch");
+    }
+
+    if (entry.type == EntryType::kFile) {
+      write_file(target, data);
+      fs::last_write_time(target, to_file_time(entry.mtime));
+      fs::permissions(target, static_cast<fs::perms>(entry.mode));
+    }
+  }
+}
+
+// Links are created after all files, so no file is written through a link.
+void create_symlinks(std::span<const std::byte> bytes,
+                     const std::vector<Entry>& entries,
+                     const fs::path& destination) {
+  for (const auto& entry : entries) {
+    if (entry.type != EntryType::kSymlink) {
+      continue;
+    }
+
+    const auto data = bytes.subspan(entry.offset, entry.size);
+    const std::string link_target(reinterpret_cast<const char*>(data.data()),
+                                  data.size());
+    if (!is_safe_path(link_target)) {
+      throw std::runtime_error("invalid tysk entry: unsafe symlink target");
+    }
+
+    const std::u8string u8target(link_target.begin(), link_target.end());
+    fs::create_symlink(u8target, entry_target(destination, entry));
+  }
+}
+}  // namespace
+
+void create_archive(const fs::path& source, const fs::path& archive) {
+  const auto files = collect_files(source);
 
   std::ofstream out(archive, std::ios::binary);
   if (!out) {
@@ -145,28 +252,22 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                          .path = file.archive_path});
       continue;
     }
+
     const auto data = file.type == EntryType::kSymlink
                           ? read_link_target(file.disk_path)
                           : read_file(file.disk_path);
-    auto offset = buf.size();
+    const auto offset = buf.size();
     buf.insert(buf.end(), data.begin(), data.end());
 
-    const Entry entry{.mtime = file.type == EntryType::kSymlink
-                                   ? 0
-                                   : unix_mtime(file.disk_path),
-                      .type = file.type,
-                      .mode = unix_mode(file.disk_path),
-                      .offset = offset,
-                      .size = data.size(),
-                      .crc32 = crc32(data),
-                      .path = file.archive_path};
-    entries.push_back(entry);
-  }
-
-  const auto table_offset = buf.size();
-
-  for (const auto& entry : entries) {
-    write_entry(buf, entry);
+    entries.push_back({.mtime = file.type == EntryType::kSymlink
+                                    ? 0
+                                    : unix_mtime(file.disk_path),
+                       .type = file.type,
+                       .mode = unix_mode(file.disk_path),
+                       .offset = offset,
+                       .size = data.size(),
+                       .crc32 = crc32(data),
+                       .path = file.archive_path});
   }
 
   if (entries.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -174,104 +275,38 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                              std::to_string(entries.size()));
   }
 
+  const auto table_offset = buf.size();
+  for (const auto& entry : entries) {
+    write_entry(buf, entry);
+  }
   write_footer(buf, table_offset, static_cast<std::uint32_t>(entries.size()));
 
-  out.write(reinterpret_cast<const char*>(buf.data()), buf.size());
+  out.write(reinterpret_cast<const char*>(buf.data()),
+            static_cast<std::streamsize>(buf.size()));
   out.close();
   if (!out) {
     throw std::runtime_error("cannot write archive: " + archive.string());
   }
 }
 
-void extract_archive(const std::filesystem::path& archive,
-                     const std::filesystem::path& destination) {
+void extract_archive(const fs::path& archive, const fs::path& destination) {
   const auto buf = read_file(archive);
   if (buf.size() < kHeaderSize + kFooterSize) {
     throw std::runtime_error("invalid tysk archive: too short");
   }
 
-  validate_header(buf);
   const std::span<const std::byte> bytes{buf};
+  validate_header(bytes);
   const auto footer = read_footer(bytes.last(kFooterSize));
-
   if (footer.table_offset < kHeaderSize ||
-      footer.table_offset > buf.size() - kFooterSize) {
+      footer.table_offset > bytes.size() - kFooterSize) {
     throw std::runtime_error("invalid tysk footer: bad table offset");
   }
 
-  auto pos = footer.table_offset;
-  std::vector<Entry> entries{};
-  for (std::uint32_t i = 0u; i < footer.entry_count; ++i) {
-    const auto parsed = read_entry(bytes.subspan(pos));
-    if (!is_safe_path(parsed.entry.path)) {
-      throw std::runtime_error("invalid tysk entry: unsafe path");
-    }
-    if (parsed.entry.type != EntryType::kFolder) {
-      if (parsed.entry.offset < kHeaderSize ||
-          parsed.entry.offset > footer.table_offset ||
-          parsed.entry.size > footer.table_offset - parsed.entry.offset) {
-        throw std::runtime_error("invalid tysk entry: data out of bounds");
-      }
-    }
-    entries.push_back(parsed.entry);
-    pos += parsed.bytes_read;
-  }
-  if (pos != bytes.size() - kFooterSize) {
-    throw std::runtime_error("invalid tysk archive: bad entry table");
-  }
+  const auto entries = read_entry_table(bytes, footer);
 
   fs::create_directories(destination);
-  for (const auto& entry : entries) {
-    const std::u8string u8path(entry.path.begin(), entry.path.end());
-    const auto target = destination / u8path;
-
-    if (entry.type == EntryType::kFolder) {
-      fs::create_directories(target);
-
-      std::error_code ec;
-
-      fs::last_write_time(target, to_file_time(entry.mtime), ec);
-      fs::permissions(target, static_cast<fs::perms>(entry.mode));
-      continue;
-    }
-
-    fs::create_directories(target.parent_path());
-    const auto data = bytes.subspan(entry.offset, entry.size);
-
-    if (entry.crc32 != crc32(data)) {
-      throw std::runtime_error("invalid tysk entry: crc mismatch");
-    }
-
-    if (entry.type == EntryType::kFile) {
-      std::ofstream out(target, std::ios::binary);
-      if (!out) {
-        throw std::runtime_error("cannot create file: " + target.string());
-      }
-      out.write(reinterpret_cast<const char*>(data.data()), data.size());
-      out.close();
-      if (!out) {
-        throw std::runtime_error("cannot write file: " + target.string());
-      }
-      fs::last_write_time(target, to_file_time(entry.mtime));
-      fs::permissions(target, static_cast<fs::perms>(entry.mode));
-    }
-  }
-  for (const auto& entry : entries) {
-    if (entry.type != EntryType::kSymlink) {
-      continue;
-    }
-
-    const auto data = bytes.subspan(entry.offset, entry.size);
-    const std::string link_target(reinterpret_cast<const char*>(data.data()),
-                                  data.size());
-    if (!is_safe_path(link_target)) {
-      throw std::runtime_error("invalid tysk entry: unsafe symlink target");
-    }
-
-    const std::u8string u8path(entry.path.begin(), entry.path.end());
-    const auto target = destination / u8path;
-    const std::u8string u8target(link_target.begin(), link_target.end());
-    fs::create_symlink(u8target, target);
-  }
+  extract_files(bytes, entries, destination);
+  create_symlinks(bytes, entries, destination);
 }
 }  // namespace tysk

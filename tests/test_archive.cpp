@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -79,10 +82,8 @@ TEST(Archive, CreateFolder) {
   fs::remove_all(source);
   fs::create_directories(source / "sub");
 
-  {
-    std::ofstream(source / "a.txt", std::ios::binary) << "aaa";
-    std::ofstream(source / "sub" / "b.txt", std::ios::binary) << "bb";
-  }
+  std::ofstream(source / "a.txt", std::ios::binary) << "aaa";
+  std::ofstream(source / "sub" / "b.txt", std::ios::binary) << "bb";
 
   tysk::create_archive(source, archive);
   const auto buf = read_all(archive);

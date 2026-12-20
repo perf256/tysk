@@ -9,7 +9,7 @@
 
 TEST(ByteIo, WriteU32LittleEndian) {
   std::vector<std::byte> out;
-  tysk::write_u32(out, 0x12345678);
+  tysk::write_u32(out, 0x12345678u);
 
   const std::vector<std::byte> expected = {std::byte{0x78}, std::byte{0x56},
                                            std::byte{0x34}, std::byte{0x12}};

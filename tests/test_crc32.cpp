@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <span>
 #include <string_view>
 
@@ -15,7 +16,7 @@ TEST(Crc32, CheckValue) {
   EXPECT_EQ(tysk::crc32(bytes("123456789")), 0xCBF43926u);
 }
 
-TEST(Crc32, EmptyData) { EXPECT_EQ(tysk::crc32({}), 0); }
+TEST(Crc32, EmptyData) { EXPECT_EQ(tysk::crc32({}), 0u); }
 
 TEST(Crc32, ChunkedEqualsWhole) {
   const auto data = bytes("123456789");

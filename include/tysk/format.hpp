@@ -10,18 +10,18 @@
 namespace tysk {
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'T', 'Y', 'S', 'K'};
 inline constexpr std::uint8_t kFormatVersion = 1;
+inline constexpr std::uint16_t kModeMask = 07777;
 
 inline constexpr std::size_t kHeaderSize =
     kMagic.size() + sizeof(kFormatVersion);
 inline constexpr std::size_t kFooterSize =
     sizeof(std::uint64_t) + sizeof(std::uint32_t) + kMagic.size();
 
+// mtime, type, mode, offset, size, crc32, path_len (the path itself follows).
 inline constexpr std::size_t kEntryFixedSize =
     sizeof(std::int64_t) + sizeof(std::uint8_t) + sizeof(std::uint16_t) +
     sizeof(std::uint64_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) +
     sizeof(std::uint16_t);
-
-inline constexpr std::uint16_t kModeMask = 07777;
 
 struct Footer {
   std::uint64_t table_offset{};
@@ -50,8 +50,8 @@ void validate_header(std::span<const std::byte> in);
 
 void write_footer(std::vector<std::byte>& out, std::uint64_t table_offset,
                   std::uint32_t entry_count);
-Footer read_footer(std::span<const std::byte> in);
+[[nodiscard]] Footer read_footer(std::span<const std::byte> in);
 
 void write_entry(std::vector<std::byte>& out, const Entry& entry);
-ParsedEntry read_entry(std::span<const std::byte> in);
+[[nodiscard]] ParsedEntry read_entry(std::span<const std::byte> in);
 }  // namespace tysk
