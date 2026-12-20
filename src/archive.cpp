@@ -51,8 +51,7 @@ std::int64_t unix_mtime(const fs::path& path) {
 #else
   const auto sys_time = std::chrono::file_clock::to_sys(time);
 #endif
-  return std::chrono::duration_cast<std::chrono::seconds>(
-             sys_time.time_since_epoch())
+  return std::chrono::floor<std::chrono::seconds>(sys_time.time_since_epoch())
       .count();
 }
 

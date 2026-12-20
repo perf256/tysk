@@ -192,10 +192,9 @@ TEST(Archive, RoundTripFolder) {
   tysk::extract_archive(archive, dest);
 
   const auto dst_time = fs::last_write_time(dest / "a.txt");
-  EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(
-                src_time.time_since_epoch()),
-            std::chrono::duration_cast<std::chrono::seconds>(
-                dst_time.time_since_epoch()));
+  EXPECT_EQ(
+      std::chrono::floor<std::chrono::seconds>(src_time.time_since_epoch()),
+      std::chrono::floor<std::chrono::seconds>(dst_time.time_since_epoch()));
   EXPECT_EQ(read_text(dest / "a.txt"), "aaa");
   EXPECT_EQ(read_text(dest / "sub" / "b.txt"), "bb");
   EXPECT_TRUE(fs::is_directory(dest / "empty"));
