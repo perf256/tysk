@@ -164,7 +164,7 @@ folder `logs` (mode `0755`), both modified at 2026-12-17 00:00:00 UTC
 |         | **entry 1**  |                           |
 | 7–14    | mtime        | `1797465600`              |
 | 15      | type         | `0` (file)                |
-| 16–17   | mode         | `0644`                   |
+| 16–17   | mode         | `0644`                    |
 | 18–25   | offset       | `5`                       |
 | 26–33   | size         | `2`                       |
 | 34–37   | crc32        | `0xD8932AAC`              |
@@ -173,7 +173,7 @@ folder `logs` (mode `0755`), both modified at 2026-12-17 00:00:00 UTC
 |         | **entry 2**  |                           |
 | 45–52   | mtime        | `1797465600`              |
 | 53      | type         | `1` (folder)              |
-| 54–55   | mode         | `0755`                   |
+| 54–55   | mode         | `0755`                    |
 | 56–63   | offset       | `0`                       |
 | 64–71   | size         | `0`                       |
 | 72–75   | crc32        | `0`                       |
