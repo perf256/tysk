@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -17,7 +18,6 @@
 namespace fs = std::filesystem;
 
 namespace {
-
 std::vector<std::byte> read_all(const fs::path& path) {
   const auto size = fs::file_size(path);
   std::vector<std::byte> buf(size);
@@ -27,6 +27,16 @@ std::vector<std::byte> read_all(const fs::path& path) {
   return buf;
 }
 
+std::string read_text(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void write_bytes(const fs::path& path, const std::vector<std::byte>& buf) {
+  std::ofstream out(path, std::ios::binary);
+  out.write(reinterpret_cast<const char*>(buf.data()),
+            static_cast<std::streamsize>(buf.size()));
+}
 }  // namespace
 
 TEST(Archive, CreateSingleFile) {
@@ -162,4 +172,87 @@ TEST(Archive, CreateFolderWithSymlink) {
     pos += parsed.bytes_read;
   }
   EXPECT_TRUE(found_link);
+}
+
+TEST(Archive, RoundTripFolder) {
+  const fs::path tmp = fs::temp_directory_path();
+  const fs::path source = tmp / "tysk_rt_src";
+  const fs::path archive = tmp / "tysk_rt.tysk";
+  const fs::path dest = tmp / "tysk_rt_dst";
+  fs::remove_all(source);
+  fs::remove_all(dest);
+  fs::create_directories(source / "sub");
+  fs::create_directories(source / "empty");
+  std::ofstream(source / "a.txt", std::ios::binary) << "aaa";
+  std::ofstream(source / "sub" / "b.txt", std::ios::binary) << "bb";
+
+  const auto src_time = fs::last_write_time(source / "a.txt");
+
+  tysk::create_archive(source, archive);
+  tysk::extract_archive(archive, dest);
+
+  const auto dst_time = fs::last_write_time(dest / "a.txt");
+  EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(
+                src_time.time_since_epoch()),
+            std::chrono::duration_cast<std::chrono::seconds>(
+                dst_time.time_since_epoch()));
+  EXPECT_EQ(read_text(dest / "a.txt"), "aaa");
+  EXPECT_EQ(read_text(dest / "sub" / "b.txt"), "bb");
+  EXPECT_TRUE(fs::is_directory(dest / "empty"));
+  EXPECT_TRUE(fs::is_empty(dest / "empty"));
+
+  fs::remove_all(source);
+  fs::remove_all(dest);
+  fs::remove(archive);
+}
+
+TEST(Archive, RejectsUnsafePath) {
+  const fs::path tmp = fs::temp_directory_path();
+  const fs::path archive = tmp / "tysk_evil.tysk";
+  const fs::path dest = tmp / "tysk_evil_dst" / "inner";
+  fs::remove_all(tmp / "tysk_evil_dst");
+
+  const std::string content = "pwned";
+  std::vector<std::byte> buf;
+  tysk::write_header(buf);
+  for (const char c : content) {
+    buf.push_back(static_cast<std::byte>(c));
+  }
+  const auto table_offset = buf.size();
+  tysk::write_entry(buf,
+                    {.type = tysk::EntryType::kFile,
+                     .offset = tysk::kHeaderSize,
+                     .size = content.size(),
+                     .crc32 = tysk::crc32(std::as_bytes(std::span{content})),
+                     .path = "../evil.txt"});
+  tysk::write_footer(buf, table_offset, 1u);
+  write_bytes(archive, buf);
+
+  EXPECT_THROW(tysk::extract_archive(archive, dest), std::runtime_error);
+  EXPECT_FALSE(fs::exists(tmp / "tysk_evil_dst" / "evil.txt"));
+
+  fs::remove_all(tmp / "tysk_evil_dst");
+  fs::remove(archive);
+}
+
+TEST(Archive, RejectsCorruptedData) {
+  const fs::path tmp = fs::temp_directory_path();
+  const fs::path source = tmp / "tysk_crc.txt";
+  const fs::path archive = tmp / "tysk_crc.tysk";
+  const fs::path dest = tmp / "tysk_crc_dst";
+  fs::remove_all(dest);
+  std::ofstream(source, std::ios::binary) << "hello";
+
+  tysk::create_archive(source, archive);
+  {
+    std::fstream file(archive, std::ios::binary | std::ios::in | std::ios::out);
+    file.seekp(static_cast<std::streamoff>(tysk::kHeaderSize));
+    file.put('X');
+  }
+
+  EXPECT_THROW(tysk::extract_archive(archive, dest), std::runtime_error);
+
+  fs::remove(source);
+  fs::remove(archive);
+  fs::remove_all(dest);
 }
