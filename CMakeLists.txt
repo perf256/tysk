@@ -9,6 +9,7 @@ add_library(tysk_core
   src/crc32.cpp
   src/format.cpp
   src/archive.cpp
+  src/lzss.cpp
 )
 target_include_directories(tysk_core PUBLIC include)
 target_compile_features(tysk_core PUBLIC cxx_std_20)
