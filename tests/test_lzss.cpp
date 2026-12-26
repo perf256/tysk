@@ -141,3 +141,24 @@ TEST(LzssCompress, RoundTripRandom) {
 
   EXPECT_EQ(decompressed, data);
 }
+
+TEST(LzssCompress, RoundTripLarge) {
+  std::mt19937 rng{42};
+  std::vector<std::byte> block(1000);
+  for (auto& b : block) {
+    b = static_cast<std::byte>(rng());
+  }
+
+  // ~1 MB of repeats, much larger than the window.
+  std::vector<std::byte> data;
+  while (data.size() < 1'000'000) {
+    data.insert(data.end(), block.begin(), block.end());
+    data.push_back(static_cast<std::byte>(rng()));
+  }
+
+  const auto compressed = tysk::lzss::compress(data);
+  const auto decompressed = tysk::lzss::decompress(compressed, data.size());
+
+  EXPECT_LT(compressed.size(), data.size());
+  EXPECT_EQ(decompressed, data);
+}
