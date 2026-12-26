@@ -1,6 +1,7 @@
 #include "tysk/lzss.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -10,9 +11,37 @@
 
 namespace tysk::lzss {
 namespace {
-constexpr std::size_t kWindowSize = std::numeric_limits<uint16_t>::max();
+constexpr std::size_t kWindowSize = std::numeric_limits<std::uint16_t>::max();
 constexpr std::size_t kMinMatch = 3;
-constexpr std::size_t kMaxMatch = std::numeric_limits<uint8_t>::max();
+constexpr std::size_t kMaxMatch = std::numeric_limits<std::uint8_t>::max();
+
+// Knuth's multiplicative hash: 2^32 divided by the golden ratio.
+constexpr std::uint32_t kHashMultiplier = 2654435761u;
+constexpr std::size_t kHashBits = 15;
+constexpr std::size_t kHashSize = std::size_t{1} << kHashBits;
+constexpr std::size_t kNoPos = std::numeric_limits<std::size_t>::max();
+
+// Hashes the three bytes at `pos` into [0, 2^kHashBits). Does not check
+// bounds: the caller must make sure that `pos + 2 < data.size()`.
+std::uint32_t hash3(std::span<const std::byte> data, std::size_t pos) {
+  std::uint32_t value = std::to_integer<std::uint32_t>(data[pos]) << 16 |
+                        std::to_integer<std::uint32_t>(data[pos + 1]) << 8 |
+                        std::to_integer<std::uint32_t>(data[pos + 2]);
+  value *= kHashMultiplier;
+  return value >> (32 - kHashBits);
+}
+
+void insert_position(std::span<const std::byte> data, std::size_t pos,
+                     std::vector<std::size_t>& head,
+                     std::vector<std::size_t>& prev) {
+  if (pos + kMinMatch > data.size()) {
+    return;
+  }
+
+  const auto h = hash3(data, pos);
+  prev[pos & kWindowSize] = head[h];
+  head[h] = pos;
+}
 }  // namespace
 
 std::vector<std::byte> decompress(std::span<const std::byte> compressed,
@@ -67,6 +96,8 @@ std::vector<std::byte> decompress(std::span<const std::byte> compressed,
 
 std::vector<std::byte> compress(std::span<const std::byte> data) {
   std::vector<std::byte> out;
+  std::vector<std::size_t> head(kHashSize, kNoPos);
+  std::vector<std::size_t> prev(kWindowSize + 1, kNoPos);
 
   std::size_t pos = 0;
   std::size_t flags_pos = 0;
@@ -80,19 +111,28 @@ std::vector<std::byte> compress(std::span<const std::byte> data) {
 
     std::size_t best_len = 0;
     std::size_t best_offset = 0;
-    const std::size_t start = (pos > kWindowSize) ? pos - kWindowSize : 0;
 
-    for (std::size_t candidate = start; candidate < pos; ++candidate) {
-      std::size_t len = 0;
+    if (pos + kMinMatch <= data.size()) {
+      const auto h = hash3(data, pos);
+      std::size_t candidate = head[h];
 
-      while (pos + len < data.size() && len < kMaxMatch &&
-             data[candidate + len] == data[pos + len]) {
-        ++len;
-      }
+      while (candidate != kNoPos && pos - candidate <= kWindowSize) {
+        std::size_t len = 0;
+        while (pos + len < data.size() && len < kMaxMatch &&
+               data[candidate + len] == data[pos + len]) {
+          ++len;
+        }
 
-      if (len > best_len) {
-        best_len = len;
-        best_offset = pos - candidate;
+        if (len > best_len) {
+          best_len = len;
+          best_offset = pos - candidate;
+        }
+
+        const std::size_t next = prev[candidate & kWindowSize];
+        if (next >= candidate) {
+          break;
+        }
+        candidate = next;
       }
     }
 
@@ -100,9 +140,14 @@ std::vector<std::byte> compress(std::span<const std::byte> data) {
       out[flags_pos] |= std::byte{1} << bit;
       write_u16(out, static_cast<std::uint16_t>(best_offset));
       write_u8(out, static_cast<std::uint8_t>(best_len));
+
+      for (std::size_t i = 0; i < best_len; ++i) {
+        insert_position(data, pos + i, head, prev);
+      }
       pos += best_len;
     } else {
       out.push_back(data[pos]);
+      insert_position(data, pos, head, prev);
       ++pos;
     }
 
