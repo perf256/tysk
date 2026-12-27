@@ -11,6 +11,7 @@ add_library(tysk_core
   src/archive.cpp
   src/lzss.cpp
   src/bit_io.cpp
+  src/huffman.cpp
 )
 target_include_directories(tysk_core PUBLIC include)
 target_compile_features(tysk_core PUBLIC cxx_std_20)
