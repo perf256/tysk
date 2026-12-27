@@ -14,6 +14,7 @@ add_executable(tysk_tests test_crc32.cpp
   test_format.cpp
   test_archive.cpp
   test_lzss.cpp
+  test_bit_io.cpp
 )
 target_link_libraries(tysk_tests PRIVATE tysk_core GTest::gtest_main)
 
