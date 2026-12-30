@@ -17,11 +17,12 @@ inline constexpr std::size_t kHeaderSize =
 inline constexpr std::size_t kFooterSize =
     sizeof(std::uint64_t) + sizeof(std::uint32_t) + kMagic.size();
 
-// mtime, type, mode, offset, size, crc32, path_len (the path itself follows).
+// mtime, type, mode, offset, size, codec, original_size, crc32, path_len (the
+// path itself follows).
 inline constexpr std::size_t kEntryFixedSize =
     sizeof(std::int64_t) + sizeof(std::uint8_t) + sizeof(std::uint16_t) +
-    sizeof(std::uint64_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) +
-    sizeof(std::uint16_t);
+    sizeof(std::uint64_t) + sizeof(std::uint64_t) + sizeof(std::uint8_t) +
+    sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(std::uint16_t);
 
 struct Footer {
   std::uint64_t table_offset{};
@@ -30,12 +31,21 @@ struct Footer {
 
 enum class EntryType : std::uint8_t { kFile = 0, kFolder = 1, kSymlink = 2 };
 
+enum class Codec : std::uint8_t {
+  kNone = 0,
+  kLzss = 1,
+  kHuffman = 2,
+  kLzssHuffman = 3
+};
+
 struct Entry {
   std::int64_t mtime{};
   EntryType type{};
   std::uint16_t mode{};
   std::uint64_t offset{};
   std::uint64_t size{};
+  Codec codec{};
+  std::uint64_t original_size{};
   std::uint32_t crc32{};
   std::string path{};
 };

@@ -75,6 +75,8 @@ TEST(Entry, RoundTripFile) {
                              .mode = 0644,
                              .offset = 0x1122334455667788u,
                              .size = 0x0102030405060708u,
+                             .codec = tysk::Codec::kLzssHuffman,
+                             .original_size = 0x1020304050607080u,
                              .crc32 = 0xDEADBEEFu,
                              .path = "docs/звіт.txt"};
 
@@ -86,6 +88,8 @@ TEST(Entry, RoundTripFile) {
   EXPECT_EQ(parsed.entry.mode, original.mode);
   EXPECT_EQ(parsed.entry.offset, original.offset);
   EXPECT_EQ(parsed.entry.size, original.size);
+  EXPECT_EQ(parsed.entry.codec, original.codec);
+  EXPECT_EQ(parsed.entry.original_size, original.original_size);
   EXPECT_EQ(parsed.entry.crc32, original.crc32);
   EXPECT_EQ(parsed.entry.path, original.path);
   EXPECT_EQ(parsed.bytes_read, buf.size());
@@ -161,6 +165,18 @@ TEST(Entry, SymlinkWithoutSizeThrows) {
   tysk::write_entry(buf, {.type = tysk::EntryType::kSymlink,
                           .offset = tysk::kHeaderSize,
                           .size = 0u,
+                          .path = "link"});
+
+  EXPECT_THROW(static_cast<void>(tysk::read_entry(buf)), std::runtime_error);
+}
+
+TEST(Entry, CompressedSymlinkThrows) {
+  std::vector<std::byte> buf;
+  tysk::write_entry(buf, {.type = tysk::EntryType::kSymlink,
+                          .offset = tysk::kHeaderSize,
+                          .size = 5u,
+                          .codec = tysk::Codec::kLzssHuffman,
+                          .original_size = 5u,
                           .path = "link"});
 
   EXPECT_THROW(static_cast<void>(tysk::read_entry(buf)), std::runtime_error);

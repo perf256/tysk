@@ -58,22 +58,24 @@ TEST(Archive, CreateSingleFile) {
   fs::remove(source);
   fs::remove(archive);
 
-  ASSERT_EQ(buf.size(), tysk::kHeaderSize + content.size() +
-                            tysk::kEntryFixedSize + name.size() +
-                            tysk::kFooterSize);
+  ASSERT_GE(buf.size(), tysk::kHeaderSize + tysk::kFooterSize);
   EXPECT_NO_THROW(tysk::validate_header(buf));
 
   const std::span<const std::byte> bytes{buf};
   const auto footer = tysk::read_footer(bytes.last(tysk::kFooterSize));
-  EXPECT_EQ(footer.table_offset, tysk::kHeaderSize + content.size());
   EXPECT_EQ(footer.entry_count, 1u);
 
   const auto entry = tysk::read_entry(bytes.subspan(footer.table_offset)).entry;
   EXPECT_EQ(entry.type, tysk::EntryType::kFile);
   EXPECT_EQ(entry.offset, tysk::kHeaderSize);
-  EXPECT_EQ(entry.size, content.size());
+  EXPECT_EQ(entry.codec, tysk::Codec::kNone);
+  EXPECT_EQ(entry.original_size, content.size());
   EXPECT_EQ(entry.crc32, tysk::crc32(std::as_bytes(std::span{content})));
   EXPECT_EQ(entry.path, name);
+
+  EXPECT_EQ(footer.table_offset, tysk::kHeaderSize + entry.size);
+  EXPECT_EQ(buf.size(), tysk::kHeaderSize + entry.size + tysk::kEntryFixedSize +
+                            name.size() + tysk::kFooterSize);
 }
 
 TEST(Archive, CreateFolder) {
