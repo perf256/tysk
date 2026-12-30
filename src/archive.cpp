@@ -16,8 +16,11 @@
 #include <vector>
 #include <version>
 
+#include "tysk/byte_io.hpp"
 #include "tysk/crc32.hpp"
 #include "tysk/format.hpp"
+#include "tysk/huffman.hpp"
+#include "tysk/lzss.hpp"
 
 namespace fs = std::filesystem;
 
@@ -60,6 +63,33 @@ void write_file(const fs::path& path, std::span<const std::byte> data) {
   if (!out) {
     throw std::runtime_error("cannot write file: " + path.string());
   }
+}
+
+[[nodiscard]] std::vector<std::byte> compress_data(
+    std::span<const std::byte> data) {
+  const auto lzss_data = lzss::compress(data);
+  const auto huffman_data = huffman::compress(data);
+
+  std::vector<std::byte> out;
+  out.reserve(8 + huffman_data.size());
+
+  write_u64(out, lzss_data.size());
+  out.insert(out.end(), huffman_data.begin(), huffman_data.end());
+
+  return out;
+}
+
+[[nodiscard]] std::vector<std::byte> decompress_data(
+    std::span<const std::byte> compressed, std::size_t original_size) {
+  if (compressed.size() < sizeof(std::uint64_t)) {
+    throw std::runtime_error("invalid tysk data: truncated");
+  }
+
+  const auto lzss_size = read_u64(compressed);
+  const auto lzss_data =
+      huffman::decompress(compressed.subspan(sizeof(std::uint64_t)), lzss_size);
+
+  return lzss::decompress(lzss_data, original_size);
 }
 
 std::int64_t unix_mtime(const fs::path& path) {
@@ -197,7 +227,15 @@ void extract_files(std::span<const std::byte> bytes,
 
     fs::create_directories(target.parent_path());
 
-    const auto data = bytes.subspan(entry.offset, entry.size);
+    const auto stored = bytes.subspan(entry.offset, entry.size);
+    if (entry.codec != Codec::kNone && entry.codec != Codec::kLzssHuffman) {
+      throw std::runtime_error("invalid tysk entry: unsupported codec");
+    }
+
+    const auto data =
+        entry.codec == Codec::kLzssHuffman
+            ? decompress_data(stored, entry.original_size)
+            : std::vector<std::byte>(stored.begin(), stored.end());
     if (entry.crc32 != crc32(data)) {
       throw std::runtime_error("invalid tysk entry: crc mismatch");
     }
@@ -272,7 +310,15 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                           ? read_link_target(file.disk_path)
                           : read_file(file.disk_path);
     const auto offset = buf.size();
-    buf.insert(buf.end(), data.begin(), data.end());
+
+    const auto compressed =
+        file.type == EntryType::kFile ? compress_data(data) : data;
+
+    const auto codec =
+        compressed.size() < data.size() ? Codec::kLzssHuffman : Codec::kNone;
+    const auto packed = codec == Codec::kLzssHuffman ? compressed : data;
+
+    buf.insert(buf.end(), packed.begin(), packed.end());
 
     entries.push_back({.mtime = file.type == EntryType::kSymlink
                                     ? 0
@@ -280,7 +326,9 @@ void create_archive(const fs::path& source, const fs::path& archive) {
                        .type = file.type,
                        .mode = unix_mode(file.disk_path),
                        .offset = offset,
-                       .size = data.size(),
+                       .size = packed.size(),
+                       .codec = codec,
+                       .original_size = data.size(),
                        .crc32 = crc32(data),
                        .path = file.archive_path});
   }
