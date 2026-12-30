@@ -14,7 +14,7 @@
 namespace tysk {
 namespace {
 void write_magic(std::vector<std::byte>& out) {
-  for (auto b : kMagic) {
+  for (const auto b : kMagic) {
     write_u8(out, b);
   }
 }
@@ -82,7 +82,7 @@ void write_entry(std::vector<std::byte>& out, const Entry& entry) {
   write_u32(out, entry.crc32);
   write_u16(out, static_cast<std::uint16_t>(entry.path.size()));
 
-  for (auto c : entry.path) {
+  for (const auto c : entry.path) {
     write_u8(out, static_cast<std::uint8_t>(c));
   }
 }
@@ -132,8 +132,8 @@ ParsedEntry read_entry(std::span<const std::byte> in) {
   pos += sizeof(std::uint32_t);
 
   if (entry.type == EntryType::kFolder &&
-      (entry.offset != 0 || entry.size != 0 || entry.crc32 != 0 ||
-       entry.codec != Codec::kNone || entry.original_size != 0)) {
+      (entry.offset != 0 || entry.size != 0 || entry.codec != Codec::kNone ||
+       entry.original_size != 0 || entry.crc32 != 0)) {
     throw std::runtime_error("invalid tysk entry: folder with data");
   }
   if (entry.type == EntryType::kSymlink && entry.size == 0) {

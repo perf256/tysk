@@ -163,6 +163,7 @@ std::vector<std::byte> decompress(std::span<const std::byte> compressed,
 
   const auto codes = build_codes(lengths);
   BitReader reader(compressed.subspan(kAlphabetSize));
+
   std::vector<std::byte> out;
   out.reserve(original_size);
   while (out.size() < original_size) {

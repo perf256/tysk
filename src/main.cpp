@@ -6,6 +6,7 @@
 #include "tysk/archive.hpp"
 
 namespace fs = std::filesystem;
+
 namespace {
 void print_help() {
   std::cout << "usage:\n"

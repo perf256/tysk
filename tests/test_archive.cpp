@@ -267,3 +267,36 @@ TEST(Archive, RejectsCorruptedData) {
   fs::remove(archive);
   fs::remove_all(dest);
 }
+
+TEST(Archive, RoundTripCompressedFile) {
+  const fs::path tmp = fs::temp_directory_path();
+  const fs::path source = tmp / "tysk_big.txt";
+  const fs::path archive = tmp / "tysk_big.tysk";
+  const fs::path dest = tmp / "tysk_big_dst";
+  fs::remove_all(dest);
+
+  std::string text;
+  for (int i = 0; i < 2000; ++i) {
+    text += "the quick brown fox jumps over the lazy dog " +
+            std::to_string(i % 17) + "\n";
+  }
+  std::ofstream(source, std::ios::binary) << text;
+
+  tysk::create_archive(source, archive);
+  const auto buf = read_all(archive);
+  tysk::extract_archive(archive, dest);
+  const auto restored = read_text(dest / "tysk_big.txt");
+
+  fs::remove(source);
+  fs::remove(archive);
+  fs::remove_all(dest);
+
+  const std::span<const std::byte> bytes{buf};
+  const auto footer = tysk::read_footer(bytes.last(tysk::kFooterSize));
+  const auto entry = tysk::read_entry(bytes.subspan(footer.table_offset)).entry;
+
+  EXPECT_EQ(entry.codec, tysk::Codec::kLzssHuffman);
+  EXPECT_EQ(entry.original_size, text.size());
+  EXPECT_LT(entry.size, text.size() / 4);
+  EXPECT_EQ(restored, text);
+}

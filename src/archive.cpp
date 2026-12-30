@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <limits>
 #include <ranges>
 #include <span>
@@ -28,8 +29,8 @@ namespace tysk {
 namespace {
 struct SourceFile {
   fs::path disk_path{};
-  std::string archive_path;
-  EntryType type;
+  std::string archive_path{};
+  EntryType type{};
 };
 
 std::vector<std::byte> read_file(const fs::path& path) {
@@ -68,10 +69,10 @@ void write_file(const fs::path& path, std::span<const std::byte> data) {
 [[nodiscard]] std::vector<std::byte> compress_data(
     std::span<const std::byte> data) {
   const auto lzss_data = lzss::compress(data);
-  const auto huffman_data = huffman::compress(data);
+  const auto huffman_data = huffman::compress(lzss_data);
 
   std::vector<std::byte> out;
-  out.reserve(8 + huffman_data.size());
+  out.reserve(sizeof(std::uint64_t) + huffman_data.size());
 
   write_u64(out, lzss_data.size());
   out.insert(out.end(), huffman_data.begin(), huffman_data.end());
@@ -104,7 +105,7 @@ std::int64_t unix_mtime(const fs::path& path) {
       .count();
 }
 
-fs::file_time_type to_file_time(const std::int64_t seconds) {
+fs::file_time_type to_file_time(std::int64_t seconds) {
   const std::chrono::sys_seconds sys{std::chrono::seconds{seconds}};
 #if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L
   return std::chrono::clock_cast<std::chrono::file_clock>(sys);
@@ -221,7 +222,6 @@ void extract_files(std::span<const std::byte> bytes,
 
     if (entry.type == EntryType::kFolder) {
       fs::create_directories(target);
-      fs::permissions(target, static_cast<fs::perms>(entry.mode));
       continue;
     }
 
@@ -269,10 +269,11 @@ void create_symlinks(std::span<const std::byte> bytes,
   }
 }
 
-// Runs last, because creating files or links inside a folder updates its time;
-// entries are walked in reverse so nested folders go first.
-void set_folder_times(const std::vector<Entry>& entries,
-                      const fs::path& destination) {
+// Runs last: creating files or links inside a folder updates its time, and a
+// folder without write permission would not let them be created at all.
+// Entries are walked in reverse so nested folders go first.
+void set_folder_attributes(const std::vector<Entry>& entries,
+                           const fs::path& destination) {
   for (const auto& entry : entries | std::views::reverse) {
     if (entry.type != EntryType::kFolder) {
       continue;
@@ -281,6 +282,7 @@ void set_folder_times(const std::vector<Entry>& entries,
     const auto target = entry_target(destination, entry);
     std::error_code ec;
     fs::last_write_time(target, to_file_time(entry.mtime), ec);
+    fs::permissions(target, static_cast<fs::perms>(entry.mode));
   }
 }
 }  // namespace
@@ -371,6 +373,6 @@ void extract_archive(const fs::path& archive, const fs::path& destination) {
   fs::create_directories(destination);
   extract_files(bytes, entries, destination);
   create_symlinks(bytes, entries, destination);
-  set_folder_times(entries, destination);
+  set_folder_attributes(entries, destination);
 }
 }  // namespace tysk
