@@ -1,6 +1,9 @@
 #include "tysk/crc32.hpp"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
 
 namespace tysk {
 namespace {

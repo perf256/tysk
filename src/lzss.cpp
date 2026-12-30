@@ -20,6 +20,7 @@ constexpr std::uint32_t kHashMultiplier = 2654435761u;
 constexpr std::size_t kHashBits = 15;
 constexpr std::size_t kHashSize = std::size_t{1} << kHashBits;
 constexpr std::size_t kNoPos = std::numeric_limits<std::size_t>::max();
+constexpr std::size_t kMatchSize = sizeof(std::uint16_t) + sizeof(std::uint8_t);
 
 // Hashes the three bytes at `pos` into [0, 2^kHashBits). Does not check
 // bounds: the caller must make sure that `pos + 2 < data.size()`.
@@ -68,14 +69,14 @@ std::vector<std::byte> decompress(std::span<const std::byte> compressed,
         out.push_back(compressed[pos]);
         ++pos;
       } else {
-        if (compressed.size() - pos < 3) {
+        if (compressed.size() - pos < kMatchSize) {
           throw std::runtime_error("invalid lzss data: truncated");
         }
 
         const auto offset = read_u16(compressed.subspan(pos));
-        pos += 2;
+        pos += sizeof(std::uint16_t);
         const auto length = read_u8(compressed.subspan(pos));
-        ++pos;
+        pos += sizeof(std::uint8_t);
 
         if (offset == 0 || offset > out.size()) {
           throw std::runtime_error("invalid lzss data: bad offset");
